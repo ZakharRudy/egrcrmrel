@@ -8,6 +8,8 @@ on:
 permissions:
   contents: write
 
+concurrency: client-release-publication
+
 jobs:
   publish:
     runs-on: ubuntu-latest
@@ -25,3 +27,20 @@ jobs:
           else
             gh release create "$GITHUB_REF_NAME" "$package" --verify-tag --title "RudyCortex $version для Windows" --notes "Windows: ярлык RudyCortex, проверка обновлений из клиентского репозитория и ZIP диагностики. Для первой установки распакуйте ZIP и запустите «Запустить CRM.bat»."
           fi
+
+      - name: Refresh the public update manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest")"
+          if [[ "$(jq -r '.tag_name' <<< "$latest")" != "$GITHUB_REF_NAME" ]]; then
+            exit 0
+          fi
+          version="${GITHUB_REF_NAME#v}"
+          package="RudyCortex-$version-Windows.zip"
+          digest="$(sha256sum "$package" | cut -d ' ' -f1)"
+          jq -e --arg package "$package" --arg digest "sha256:$digest"             '.assets[] | select(.name == $package and .state == "uploaded" and .digest == $digest)' <<< "$latest" >/dev/null
+          jq -n --arg version "$version" --arg sha256 "$digest" '{version:$version,sha256:$sha256}' > update.json
+          content="$(base64 -w0 update.json)"
+          file_sha="$(gh api "repos/$GITHUB_REPOSITORY/contents/update.json?ref=main" --jq .sha)"
+          gh api --method PUT "repos/$GITHUB_REPOSITORY/contents/update.json"             -f branch=main -f message="Update public version to $version" -f sha="$file_sha" -f content="$content" >/dev/null
