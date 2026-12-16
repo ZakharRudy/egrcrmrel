@@ -1,0 +1,27 @@
+name: Publish client ZIP
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and publish Windows ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          package="RudyCortex-$version-Windows.zip"
+          unzip -tq "$package"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$package"
+          else
+            gh release create "$GITHUB_REF_NAME" "$package" --verify-tag --title "RudyCortex $version для Windows" --notes "Windows: ярлык RudyCortex, проверка обновлений из клиентского репозитория и ZIP диагностики. Для первой установки распакуйте ZIP и запустите «Запустить CRM.bat»."
+          fi
